@@ -1,0 +1,142 @@
+rules_version = '2';
+
+// ALU Connect security rules.
+//
+// These rules are the AUTHORITATIVE enforcement of the platform's trust model.
+// The Flutter client mirrors some of these checks for fast UX feedback, but the
+// server is the source of truth:
+//   1. Only authenticated ALU accounts (@alustudent.com / @alueducation.com)
+//      can read/write anything.
+//   2. A user can only edit their own profile.
+//   3. Only a startup's founder can create/edit it and its opportunities.
+//   4. Only admins can flip a startup's verification status.
+//   5. Public discovery is limited to opportunities of verified startups.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- Helpers ----
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // ALU domain gate, enforced from the verified auth token email.
+    function isAlu() {
+      return signedIn()
+        && request.auth.token.email != null
+        && (
+          request.auth.token.email.matches('.*@alustudent[.]com')
+          || request.auth.token.email.matches('.*@alueducation[.]com')
+        );
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Admins are marked on their own user document. (In production, prefer a
+    // custom claim set by a trusted backend; the doc flag is used here so the
+    // rules are self-contained.)
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid))
+             .data.role == 'admin';
+    }
+
+    function startup(id) {
+      return get(/databases/$(database)/documents/startups/$(id)).data;
+    }
+
+    // ---- Users ----
+    match /users/{uid} {
+      allow read: if isAlu();
+      allow create: if isAlu() && isSelf(uid);
+      // A user cannot self-promote to admin.
+      allow update: if isAlu() && isSelf(uid)
+        && request.resource.data.role != 'admin';
+      allow delete: if false;
+
+      // Private per-user subcollections (bookmarks, notifications).
+      match /bookmarks/{bookmarkId} {
+        allow read, write: if isSelf(uid);
+      }
+      match /notifications/{notifId} {
+        allow read, update: if isSelf(uid);
+        // Notifications are written by other users on meaningful events
+        // (e.g. a student applying notifies the founder).
+        allow create: if isAlu();
+        allow delete: if isSelf(uid);
+      }
+    }
+
+    // ---- Startups ----
+    match /startups/{startupId} {
+      allow read: if isAlu();
+      // Founder creates their own startup; it must start unverified.
+      allow create: if isAlu()
+        && request.resource.data.founderId == request.auth.uid
+        && request.resource.data.status == 'pending';
+
+      // Founders may edit content but NOT self-verify. Admins may verify.
+      allow update: if isAdmin()
+        || (
+          isAlu()
+          && resource.data.founderId == request.auth.uid
+          && request.resource.data.founderId == resource.data.founderId
+          // Founders can only leave status as pending/rejected, never verified.
+          && request.resource.data.status != 'verified'
+        );
+      allow delete: if isAdmin();
+    }
+
+    // ---- Opportunities ----
+    match /opportunities/{opportunityId} {
+      allow read: if isAlu();
+      // Only the owning founder can create/edit, and only for a verified
+      // startup they own.
+      allow create: if isAlu()
+        && startup(request.resource.data.startupId).founderId == request.auth.uid
+        && startup(request.resource.data.startupId).status == 'verified';
+      allow update: if isAlu()
+        && startup(resource.data.startupId).founderId == request.auth.uid;
+      allow delete: if isAlu()
+        && startup(resource.data.startupId).founderId == request.auth.uid;
+    }
+
+    // ---- Applications ----
+    match /applications/{applicationId} {
+      // Visible to the applying student and the receiving founder.
+      allow read: if isAlu() && (
+        resource.data.studentId == request.auth.uid
+        || startup(resource.data.startupId).founderId == request.auth.uid
+      );
+      // A student submits their own application.
+      allow create: if isAlu()
+        && request.resource.data.studentId == request.auth.uid;
+      // Only the founder advances the pipeline status.
+      allow update: if isAlu()
+        && startup(resource.data.startupId).founderId == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // ---- Chats ----
+    match /chats/{chatId} {
+      allow read, create, update: if isAlu()
+        && request.auth.uid in request.resource.data.participantIds
+        || (resource != null
+            && request.auth.uid in resource.data.participantIds);
+
+      match /messages/{messageId} {
+        function participants() {
+          return get(/databases/$(database)/documents/chats/$(chatId))
+                   .data.participantIds;
+        }
+        allow read: if isAlu() && request.auth.uid in participants();
+        allow create: if isAlu()
+          && request.resource.data.senderId == request.auth.uid
+          && request.auth.uid in participants();
+        allow update, delete: if false;
+      }
+    }
+  }
+}

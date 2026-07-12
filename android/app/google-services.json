@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "621459429632",
+    "project_id": "alu-connect-3193a",
+    "storage_bucket": "alu-connect-3193a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:621459429632:android:a51d8f5aa56b8db8a5bbe5",
+        "android_client_info": {
+          "package_name": "com.example.alu_connect"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC_ONjWAlD4YAQK9ZfA4T7xpAw4DTY5-J4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
