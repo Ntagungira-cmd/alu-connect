@@ -1,0 +1,37 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAlu() {
+      return signedIn()
+        && request.auth.token.email != null
+        && (
+          request.auth.token.email.matches('.*@alustudent[.]com')
+          || request.auth.token.email.matches('.*@alueducation[.]com')
+        );
+    }
+
+    // Profile photos: only the owner may write; any ALU user may read.
+    match /users/{uid}/{allPaths=**} {
+      allow read: if isAlu();
+      allow write: if isAlu() && request.auth.uid == uid
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // Startup logos: any ALU user may read; only authenticated ALU users may
+    // upload (ownership is enforced by Firestore, not Storage, since the
+    // startup id is known only after creation).
+    match /startups/{startupId}/{allPaths=**} {
+      allow read: if isAlu();
+      allow write: if isAlu()
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+  }
+}
