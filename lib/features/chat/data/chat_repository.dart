@@ -24,17 +24,22 @@ class ChatRepository {
   }) async {
     final id = Chat.idFor(currentUid, otherUid, context: context);
     final ref = _chats.doc(id);
-    final snap = await ref.get();
-    if (!snap.exists) {
-      await ref.set(
-        Chat(
-          id: id,
-          participantIds: [currentUid, otherUid],
-          participantNames: {currentUid: currentName, otherUid: otherName},
-          opportunityTitle: opportunityTitle,
-        ).toMap(),
-      );
-    }
+    // Use a transaction so the document is only written when it doesn't yet
+    // exist, avoiding a separate get() that would be denied under strict rules.
+    await _db.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      if (!snap.exists) {
+        tx.set(
+          ref,
+          Chat(
+            id: id,
+            participantIds: [currentUid, otherUid],
+            participantNames: {currentUid: currentName, otherUid: otherName},
+            opportunityTitle: opportunityTitle,
+          ).toMap(),
+        );
+      }
+    });
     return id;
   }
 

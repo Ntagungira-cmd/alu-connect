@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/services/image_upload_service.dart';
 import '../../../core/validators.dart';
 import '../../../core/widgets/async_value_widgets.dart';
+import '../../../core/widgets/image_picker_avatar.dart';
 import '../../auth/data/auth_repository.dart';
 import '../data/startup.dart';
 import '../data/startup_repository.dart';
@@ -28,9 +30,10 @@ class _StartupFormScreenState extends ConsumerState<StartupFormScreen> {
   final _description = TextEditingController();
   final _sector = TextEditingController();
   final _website = TextEditingController();
-  final _logo = TextEditingController();
+  String? _logoUrl;
   bool _hydrated = false;
   bool _loading = false;
+  bool _uploadingLogo = false;
   Startup? _existing;
 
   @override
@@ -40,7 +43,6 @@ class _StartupFormScreenState extends ConsumerState<StartupFormScreen> {
     _description.dispose();
     _sector.dispose();
     _website.dispose();
-    _logo.dispose();
     super.dispose();
   }
 
@@ -51,8 +53,27 @@ class _StartupFormScreenState extends ConsumerState<StartupFormScreen> {
     _description.text = s.description;
     _sector.text = s.sector;
     _website.text = s.website;
-    _logo.text = s.logoUrl ?? '';
+    _logoUrl = s.logoUrl;
     _hydrated = true;
+  }
+
+  Future<void> _pickLogo(String uid) async {
+    setState(() => _uploadingLogo = true);
+    try {
+      final startupId = _existing?.id ?? uid;
+      final url = await ref.read(imageUploadServiceProvider).pickAndUpload(
+            storagePath: 'startups/$startupId/logo.jpg',
+            maxDimension: 400,
+          );
+      if (url != null && mounted) setState(() => _logoUrl = url);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Upload failed: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingLogo = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -70,7 +91,7 @@ class _StartupFormScreenState extends ConsumerState<StartupFormScreen> {
             description: _description.text.trim(),
             sector: _sector.text.trim(),
             website: _website.text.trim(),
-            logoUrl: _logo.text.trim(),
+            logoUrl: _logoUrl,
             // Any edit re-enters the review queue.
             status: VerificationStatus.pending,
             rejectionReason: '',
@@ -86,7 +107,7 @@ class _StartupFormScreenState extends ConsumerState<StartupFormScreen> {
             description: _description.text.trim(),
             sector: _sector.text.trim(),
             website: _website.text.trim(),
-            logoUrl: _logo.text.trim(),
+            logoUrl: _logoUrl,
             memberIds: [uid],
           ),
         );
@@ -135,6 +156,7 @@ class _StartupFormScreenState extends ConsumerState<StartupFormScreen> {
   }
 
   Widget _form(BuildContext context) {
+    final uid = ref.read(currentUserProvider).value?.uid ?? '';
     return Form(
       key: _formKey,
       child: ListView(
@@ -146,6 +168,13 @@ class _StartupFormScreenState extends ConsumerState<StartupFormScreen> {
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 20),
+          ImagePickerTile(
+            imageUrl: _logoUrl,
+            onTap: () => _pickLogo(uid),
+            isLoading: _uploadingLogo,
+            label: 'Tap to upload logo (optional)',
+          ),
+          const SizedBox(height: 16),
           TextFormField(
             controller: _name,
             decoration: const InputDecoration(labelText: 'Startup name'),
@@ -184,14 +213,6 @@ class _StartupFormScreenState extends ConsumerState<StartupFormScreen> {
             decoration: const InputDecoration(
               labelText: 'Website / social (optional)',
               prefixIcon: Icon(Icons.link),
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _logo,
-            decoration: const InputDecoration(
-              labelText: 'Logo URL (optional)',
-              prefixIcon: Icon(Icons.image_outlined),
             ),
           ),
           const SizedBox(height: 28),

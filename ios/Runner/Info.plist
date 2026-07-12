@@ -49,6 +49,10 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>ALU Connect needs access to your photo library to set a profile photo or startup logo.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>ALU Connect needs access to your camera to take a profile photo or startup logo.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

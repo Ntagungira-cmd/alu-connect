@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants.dart';
+import '../../../core/services/image_upload_service.dart';
 import '../../../core/validators.dart';
 import '../../../core/widgets/async_value_widgets.dart';
+import '../../../core/widgets/image_picker_avatar.dart';
 import '../../../core/widgets/tag_input.dart';
 import '../../auth/data/app_user.dart';
 import '../../auth/data/auth_repository.dart';
@@ -21,11 +23,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   late final TextEditingController _name;
   late final TextEditingController _headline;
   late final TextEditingController _bio;
-  late final TextEditingController _photo;
   late List<String> _skills;
   late List<String> _links;
+  String? _photoUrl;
   bool _init = false;
-  bool _loading = false;
+  bool _saving = false;
+  bool _uploadingPhoto = false;
 
   @override
   void dispose() {
@@ -33,7 +36,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       _name.dispose();
       _headline.dispose();
       _bio.dispose();
-      _photo.dispose();
     }
     super.dispose();
   }
@@ -42,15 +44,32 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _name = TextEditingController(text: u.name);
     _headline = TextEditingController(text: u.headline);
     _bio = TextEditingController(text: u.bio);
-    _photo = TextEditingController(text: u.photoUrl ?? '');
+    _photoUrl = u.photoUrl;
     _skills = [...u.skills];
     _links = [...u.portfolioLinks];
     _init = true;
   }
 
+  Future<void> _pickPhoto(AppUser user) async {
+    setState(() => _uploadingPhoto = true);
+    try {
+      final url = await ref.read(imageUploadServiceProvider).pickAndUpload(
+            storagePath: 'users/${user.uid}/photo.jpg',
+          );
+      if (url != null && mounted) setState(() => _photoUrl = url);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Upload failed: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingPhoto = false);
+    }
+  }
+
   Future<void> _save(AppUser current) async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _loading = true);
+    setState(() => _saving = true);
     try {
       await ref.read(authRepositoryProvider).saveProfile(
             current.copyWith(
@@ -59,7 +78,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               bio: _bio.text.trim(),
               skills: _skills,
               portfolioLinks: _links,
-              photoUrl: _photo.text.trim(),
+              photoUrl: _photoUrl,
             ),
           );
       if (mounted) {
@@ -69,7 +88,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -89,6 +108,16 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            Center(
+              child: ImagePickerAvatar(
+                imageUrl: _photoUrl,
+                fallbackText:
+                    user.name.isNotEmpty ? user.name[0].toUpperCase() : '?',
+                onTap: () => _pickPhoto(user),
+                isLoading: _uploadingPhoto,
+              ),
+            ),
+            const SizedBox(height: 24),
             TextFormField(
               controller: _name,
               decoration: const InputDecoration(labelText: 'Full name'),
@@ -109,14 +138,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            TextFormField(
-              controller: _photo,
-              decoration: const InputDecoration(
-                labelText: 'Photo URL (optional)',
-                prefixIcon: Icon(Icons.image_outlined),
-              ),
-            ),
-            const SizedBox(height: 16),
             if (isStudent) ...[
               TagInput(
                 label: 'Skills',
@@ -133,8 +154,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             ),
             const SizedBox(height: 28),
             FilledButton(
-              onPressed: _loading ? null : () => _save(user),
-              child: _loading
+              onPressed: _saving ? null : () => _save(user),
+              child: _saving
                   ? const SizedBox(
                       height: 22,
                       width: 22,
