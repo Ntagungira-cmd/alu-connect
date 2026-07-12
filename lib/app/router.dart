@@ -18,6 +18,7 @@ import '../features/opportunities/presentation/opportunity_form_screen.dart';
 import '../features/profile/presentation/edit_profile_screen.dart';
 import '../features/shell/home_shell.dart';
 import '../features/shell/splash_screen.dart';
+import '../features/startups/data/startup.dart';
 import '../features/startups/presentation/startup_form_screen.dart';
 
 /// Central navigation. Redirect logic enforces the app's access rules purely
@@ -120,8 +121,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/founder/startup/:id/opportunity/new',
-        builder: (_, s) =>
-            OpportunityFormScreen(startupId: s.pathParameters['id']!),
+        builder: (_, s) => OpportunityFormScreen(
+          startupId: s.pathParameters['id']!,
+          startup: s.extra as Startup?,
+        ),
       ),
       GoRoute(
         path: '/founder/opportunity/:id/edit',

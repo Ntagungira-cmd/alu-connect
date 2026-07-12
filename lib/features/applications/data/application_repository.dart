@@ -42,14 +42,20 @@ class ApplicationRepository {
     batch.update(oppRef, {'applicantCount': FieldValue.increment(1)});
     await batch.commit();
 
-    // Notify the founder out-of-band; failure here shouldn't block the apply.
-    await _notifications.push(
-      uid: founderId,
-      title: 'New application',
-      body: '${application.studentName} applied to '
-          '"${application.opportunityTitle}"',
-      route: '/founder/applicants/${application.opportunityId}',
-    );
+    // Notify the founder out-of-band; failure here must not surface as an
+    // application-submission error, since the application above already
+    // committed successfully.
+    try {
+      await _notifications.push(
+        uid: founderId,
+        title: 'New application',
+        body: '${application.studentName} applied to '
+            '"${application.opportunityTitle}"',
+        route: '/founder/applicants/${application.opportunityId}',
+      );
+    } catch (_) {
+      // Best-effort notification; the application itself already succeeded.
+    }
   }
 
   /// Founder moves an application along the pipeline; the student is notified.
@@ -82,9 +88,16 @@ class ApplicationRepository {
   }
 
   /// Applications for a single opportunity (founder review board).
-  Stream<List<Application>> watchByOpportunity(String opportunityId) {
+  /// [founderId] must be passed so the query includes it as a constraint —
+  /// Firestore's static rule analysis requires the query to constrain every
+  /// field checked by the read rule; without it the whole query is denied.
+  Stream<List<Application>> watchByOpportunity(
+    String opportunityId, {
+    required String founderId,
+  }) {
     return _col
         .where('opportunityId', isEqualTo: opportunityId)
+        .where('founderId', isEqualTo: founderId)
         .snapshots()
         .map(
           (q) => q.docs
@@ -95,10 +108,18 @@ class ApplicationRepository {
   }
 
   /// All applications to a startup (dashboard analytics).
-  Stream<List<Application>> watchByStartup(String startupId) {
-    return _col.where('startupId', isEqualTo: startupId).snapshots().map(
-      (q) => q.docs.map((d) => Application.fromMap(d.id, d.data())).toList(),
-    );
+  /// [founderId] is required for the same query-rules reason as above.
+  Stream<List<Application>> watchByStartup(
+    String startupId, {
+    required String founderId,
+  }) {
+    return _col
+        .where('startupId', isEqualTo: startupId)
+        .where('founderId', isEqualTo: founderId)
+        .snapshots()
+        .map(
+          (q) => q.docs.map((d) => Application.fromMap(d.id, d.data())).toList(),
+        );
   }
 }
 
@@ -114,14 +135,18 @@ final studentApplicationsProvider =
   return ref.watch(applicationRepositoryProvider).watchByStudent(studentId);
 });
 
+// Parameters are (opportunityId, founderId).
 final opportunityApplicationsProvider =
-    StreamProvider.family<List<Application>, String>((ref, opportunityId) {
+    StreamProvider.family<List<Application>, (String, String)>((ref, args) {
   return ref
       .watch(applicationRepositoryProvider)
-      .watchByOpportunity(opportunityId);
+      .watchByOpportunity(args.$1, founderId: args.$2);
 });
 
+// Parameters are (startupId, founderId).
 final startupApplicationsProvider =
-    StreamProvider.family<List<Application>, String>((ref, startupId) {
-  return ref.watch(applicationRepositoryProvider).watchByStartup(startupId);
+    StreamProvider.family<List<Application>, (String, String)>((ref, args) {
+  return ref
+      .watch(applicationRepositoryProvider)
+      .watchByStartup(args.$1, founderId: args.$2);
 });

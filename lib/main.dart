@@ -8,9 +8,6 @@ import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // NOTE: uses the stub firebase_options.dart until `flutterfire configure`
-  // is run. Wrapped so a bad/absent config surfaces clearly rather than a
-  // white screen.
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,

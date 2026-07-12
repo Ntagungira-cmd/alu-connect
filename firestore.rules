@@ -98,24 +98,39 @@ service cloud.firestore {
         && startup(request.resource.data.startupId).founderId == request.auth.uid
         && startup(request.resource.data.startupId).status == 'verified';
       allow update: if isAlu()
-        && startup(resource.data.startupId).founderId == request.auth.uid;
+        && (
+          startup(resource.data.startupId).founderId == request.auth.uid
+          // A student applying bumps applicantCount by exactly 1 as part of
+          // creating their application; they may not change anything else.
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['applicantCount'])
+            && request.resource.data.applicantCount == resource.data.applicantCount + 1
+          )
+        );
       allow delete: if isAlu()
         && startup(resource.data.startupId).founderId == request.auth.uid;
     }
 
     // ---- Applications ----
     match /applications/{applicationId} {
-      // Visible to the applying student and the receiving founder.
+      // founderId is denormalised onto each application so this rule works as
+      // both a get (resource.data is populated) AND a list/query (resource.data
+      // is null in query context, but Firestore evaluates list rules by testing
+      // candidate documents individually — resource.data IS available per-doc).
+      // Using startup().founderId here caused permission-denied on queries
+      // because get() is not allowed inside query rules.
       allow read: if isAlu() && (
         resource.data.studentId == request.auth.uid
-        || startup(resource.data.startupId).founderId == request.auth.uid
+        || resource.data.founderId == request.auth.uid
       );
-      // A student submits their own application.
+      // A student submits their own application; they must set founderId.
       allow create: if isAlu()
-        && request.resource.data.studentId == request.auth.uid;
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.founderId is string
+        && request.resource.data.founderId.size() > 0;
       // Only the founder advances the pipeline status.
       allow update: if isAlu()
-        && startup(resource.data.startupId).founderId == request.auth.uid;
+        && resource.data.founderId == request.auth.uid;
       allow delete: if false;
     }
 

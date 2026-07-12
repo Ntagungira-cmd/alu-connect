@@ -40,6 +40,7 @@ class Application {
     required this.startupId,
     required this.studentId,
     required this.studentName,
+    required this.founderId,
     this.studentHeadline = '',
     this.studentSkills = const [],
     this.coverNote = '',
@@ -55,6 +56,7 @@ class Application {
   final String startupId;
   final String studentId;
   final String studentName;
+  final String founderId;
   final String studentHeadline;
   final List<String> studentSkills;
   final String coverNote;
@@ -74,6 +76,7 @@ class Application {
       startupId: (map['startupId'] ?? '') as String,
       studentId: (map['studentId'] ?? '') as String,
       studentName: (map['studentName'] ?? '') as String,
+      founderId: (map['founderId'] ?? '') as String,
       studentHeadline: (map['studentHeadline'] ?? '') as String,
       studentSkills: (map['studentSkills'] as List?)?.cast<String>() ?? const [],
       coverNote: (map['coverNote'] ?? '') as String,
@@ -90,6 +93,7 @@ class Application {
     'startupId': startupId,
     'studentId': studentId,
     'studentName': studentName,
+    'founderId': founderId,
     'studentHeadline': studentHeadline,
     'studentSkills': studentSkills,
     'coverNote': coverNote,

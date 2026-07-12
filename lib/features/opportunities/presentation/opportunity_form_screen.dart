@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,9 +8,18 @@ import '../../../core/constants.dart';
 import '../../../core/validators.dart';
 import '../../../core/widgets/async_value_widgets.dart';
 import '../../../core/widgets/tag_input.dart';
+import '../../startups/data/startup.dart';
 import '../../startups/data/startup_repository.dart';
 import '../data/opportunity.dart';
 import '../data/opportunity_repository.dart';
+
+/// How long we wait on a Firestore read/write before treating it as a
+/// connectivity failure. `cloud_firestore` futures for online-only
+/// operations (e.g. a `.add()` that must be acknowledged by the backend, or a
+/// stream's first snapshot on a doc that isn't cached yet) never complete
+/// while the device can't reach the backend, so an explicit timeout is the
+/// only way to avoid an indefinite spinner.
+const _networkTimeout = Duration(seconds: 15);
 
 /// Create or edit an opportunity. Startup identity fields are denormalised onto
 /// the opportunity at write time so the discovery feed needs no extra reads.
@@ -17,10 +28,17 @@ class OpportunityFormScreen extends ConsumerStatefulWidget {
     super.key,
     required this.startupId,
     this.opportunityId,
+    this.startup,
   });
 
   final String startupId;
   final String? opportunityId;
+
+  /// Already-loaded startup, passed from the founder home screen so creating
+  /// a role doesn't need a second network round trip just to re-fetch data
+  /// the caller already had. Falls back to fetching by [startupId] if null
+  /// (e.g. a deep link straight to this screen).
+  final Startup? startup;
 
   bool get isEdit => opportunityId != null;
 
@@ -67,40 +85,57 @@ class _OpportunityFormScreenState
     final repo = ref.read(opportunityRepositoryProvider);
     try {
       if (widget.isEdit && _existing != null) {
-        await repo.update(
-          _existing!.copyWith(
-            title: _title.text.trim(),
-            description: _description.text.trim(),
-            location: _location.text.trim(),
-            category: _category,
-            commitment: _commitment,
-            skills: _skills,
-          ),
-        );
+        await repo
+            .update(
+              _existing!.copyWith(
+                title: _title.text.trim(),
+                description: _description.text.trim(),
+                location: _location.text.trim(),
+                category: _category,
+                commitment: _commitment,
+                skills: _skills,
+              ),
+            )
+            .timeout(_networkTimeout);
       } else {
-        final startup =
-            await ref.read(startupProvider(widget.startupId).future);
+        final startup = widget.startup ??
+            await ref
+                .read(startupRepositoryProvider)
+                .fetch(widget.startupId)
+                .timeout(_networkTimeout);
         if (startup == null) throw Exception('Startup not found');
-        await repo.create(
-          Opportunity(
-            id: '',
-            startupId: startup.id,
-            startupName: startup.name,
-            startupVerified: startup.isVerified,
-            startupLogoUrl: startup.logoUrl,
-            title: _title.text.trim(),
-            category: _category,
-            description: _description.text.trim(),
-            skills: _skills,
-            commitment: _commitment,
-            location: _location.text.trim(),
-          ),
-        );
+        await repo
+            .create(
+              Opportunity(
+                id: '',
+                startupId: startup.id,
+                startupName: startup.name,
+                startupVerified: startup.isVerified,
+                startupLogoUrl: startup.logoUrl,
+                title: _title.text.trim(),
+                category: _category,
+                description: _description.text.trim(),
+                skills: _skills,
+                commitment: _commitment,
+                location: _location.text.trim(),
+              ),
+            )
+            .timeout(_networkTimeout);
       }
       if (mounted) {
         context.pop();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Opportunity saved')),
+        );
+      }
+    } on TimeoutException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              "Couldn't reach the server. Check your connection and try again.",
+            ),
+          ),
         );
       }
     } catch (e) {

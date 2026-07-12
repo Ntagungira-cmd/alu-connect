@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/async_value_widgets.dart';
 import '../../applications/data/application.dart';
 import '../../applications/data/application_repository.dart';
+import '../../auth/data/auth_repository.dart';
 import '../../opportunities/data/opportunity_repository.dart';
 
 /// Founder analytics for one startup: top-line counts plus a status funnel that
@@ -14,8 +15,9 @@ class DashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final uid = ref.watch(currentUserProvider).value?.uid ?? '';
     final oppsAsync = ref.watch(startupOpportunitiesProvider(startupId));
-    final appsAsync = ref.watch(startupApplicationsProvider(startupId));
+    final appsAsync = ref.watch(startupApplicationsProvider((startupId, uid)));
 
     return Scaffold(
       appBar: AppBar(title: const Text('Analytics')),

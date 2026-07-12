@@ -18,9 +18,10 @@ class FounderApplicantsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final uid = ref.watch(currentUserProvider).value?.uid ?? '';
     return Scaffold(
       appBar: AppBar(title: const Text('Applicants')),
-      body: ref.watch(opportunityApplicationsProvider(opportunityId)).when(
+      body: ref.watch(opportunityApplicationsProvider((opportunityId, uid))).when(
             loading: () => const LoadingView(),
             error: (e, _) => ErrorView(message: '$e'),
             data: (apps) {

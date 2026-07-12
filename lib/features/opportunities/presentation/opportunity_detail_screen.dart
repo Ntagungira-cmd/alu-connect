@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +16,10 @@ import '../../chat/data/chat_repository.dart';
 import '../../startups/data/startup_repository.dart';
 import '../data/opportunity.dart';
 import '../data/opportunity_repository.dart';
+
+/// How long we wait on a Firestore read/write before treating it as a
+/// connectivity failure and telling the user, instead of hanging silently.
+const _networkTimeout = Duration(seconds: 15);
 
 class OpportunityDetailScreen extends ConsumerWidget {
   const OpportunityDetailScreen({super.key, required this.opportunityId});
@@ -175,8 +181,10 @@ class _StudentActions extends ConsumerWidget {
   }
 
   Future<void> _messageFounder(BuildContext context, WidgetRef ref) async {
-    final startup =
-        await ref.read(startupProvider(opportunity.startupId).future);
+    final startup = await ref
+        .read(startupRepositoryProvider)
+        .fetch(opportunity.startupId)
+        .timeout(_networkTimeout);
     if (startup == null || !context.mounted) return;
     final chatId = await ref.read(chatRepositoryProvider).openChat(
           currentUid: user.uid,
@@ -190,7 +198,6 @@ class _StudentActions extends ConsumerWidget {
   }
 
   Future<void> _openApplySheet(BuildContext context, WidgetRef ref) async {
-    final controller = TextEditingController();
     final matchScore = SkillMatch.score(
       studentSkills: user.skills,
       requiredSkills: opportunity.skills,
@@ -198,6 +205,7 @@ class _StudentActions extends ConsumerWidget {
     final sent = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      isDismissible: true,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(
           left: 20,
@@ -206,33 +214,13 @@ class _StudentActions extends ConsumerWidget {
           bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
         ),
         child: _ApplyForm(
-          controller: controller,
-          onSubmit: () => Navigator.pop(ctx, true),
+          opportunity: opportunity,
+          user: user,
+          matchScore: matchScore,
         ),
       ),
     );
-    if (sent != true) return;
-
-    final startup =
-        await ref.read(startupProvider(opportunity.startupId).future);
-    if (startup == null) return;
-
-    await ref.read(applicationRepositoryProvider).submit(
-          founderId: startup.founderId,
-          application: Application(
-            id: '',
-            opportunityId: opportunity.id,
-            opportunityTitle: opportunity.title,
-            startupId: opportunity.startupId,
-            studentId: user.uid,
-            studentName: user.name,
-            studentHeadline: user.headline,
-            studentSkills: user.skills,
-            coverNote: controller.text.trim(),
-            matchScore: matchScore,
-          ),
-        );
-    if (context.mounted) {
+    if (sent == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Application submitted!')),
       );
@@ -240,10 +228,80 @@ class _StudentActions extends ConsumerWidget {
   }
 }
 
-class _ApplyForm extends StatelessWidget {
-  const _ApplyForm({required this.controller, required this.onSubmit});
-  final TextEditingController controller;
-  final VoidCallback onSubmit;
+/// Submission (and its loading/error states) lives inside the sheet itself so
+/// the sheet only closes once the application has actually been saved -
+/// closing it optimistically on tap meant a slow/failed network call left the
+/// user with no feedback at all (the sheet just vanished).
+class _ApplyForm extends ConsumerStatefulWidget {
+  const _ApplyForm({
+    required this.opportunity,
+    required this.user,
+    required this.matchScore,
+  });
+
+  final Opportunity opportunity;
+  final AppUser user;
+  final int matchScore;
+
+  @override
+  ConsumerState<_ApplyForm> createState() => _ApplyFormState();
+}
+
+class _ApplyFormState extends ConsumerState<_ApplyForm> {
+  final _controller = TextEditingController();
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final startup = await ref
+          .read(startupRepositoryProvider)
+          .fetch(widget.opportunity.startupId)
+          .timeout(_networkTimeout);
+      if (startup == null) throw Exception('Startup not found');
+      await ref
+          .read(applicationRepositoryProvider)
+          .submit(
+            founderId: startup.founderId,
+            application: Application(
+              id: '',
+              founderId: startup.founderId,
+              opportunityId: widget.opportunity.id,
+              opportunityTitle: widget.opportunity.title,
+              startupId: widget.opportunity.startupId,
+              studentId: widget.user.uid,
+              studentName: widget.user.name,
+              studentHeadline: widget.user.headline,
+              studentSkills: widget.user.skills,
+              coverNote: _controller.text.trim(),
+              matchScore: widget.matchScore,
+            ),
+          )
+          .timeout(_networkTimeout);
+      if (mounted) Navigator.pop(context, true);
+    } on TimeoutException {
+      if (mounted) {
+        setState(() {
+          _error = "Couldn't reach the server. Check your connection and "
+              'try again.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Error: $e');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -260,15 +318,32 @@ class _ApplyForm extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         TextField(
-          controller: controller,
+          controller: _controller,
           maxLines: 5,
           autofocus: true,
+          enabled: !_submitting,
           decoration: const InputDecoration(
             hintText: 'Why are you interested? What can you contribute?',
           ),
         ),
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            _error!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ],
         const SizedBox(height: 16),
-        FilledButton(onPressed: onSubmit, child: const Text('Submit application')),
+        FilledButton(
+          onPressed: _submitting ? null : _submit,
+          child: _submitting
+              ? const SizedBox(
+                  height: 22,
+                  width: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Submit application'),
+        ),
       ],
     );
   }

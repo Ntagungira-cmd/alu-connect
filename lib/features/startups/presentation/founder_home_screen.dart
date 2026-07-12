@@ -103,7 +103,9 @@ class _StartupCard extends ConsumerWidget {
                   Expanded(
                     child: FilledButton.icon(
                       onPressed: () => context.push(
-                          '/founder/startup/${s.id}/opportunity/new'),
+                        '/founder/startup/${s.id}/opportunity/new',
+                        extra: s,
+                      ),
                       icon: const Icon(Icons.post_add),
                       label: const Text('Post role'),
                     ),

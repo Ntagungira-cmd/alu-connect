@@ -28,6 +28,15 @@ class StartupRepository {
     );
   }
 
+  /// One-shot fetch. Use this (not `startupProvider(id).future`) for
+  /// fire-and-forget reads inside callbacks: reading a stream provider's
+  /// `.future` without an active listener never resolves under Riverpod 3's
+  /// pause-when-unlistened behaviour.
+  Future<Startup?> fetch(String id) async {
+    final s = await _col.doc(id).get();
+    return s.exists ? Startup.fromMap(s.id, s.data()!) : null;
+  }
+
   /// A founder's startups (they may run more than one).
   Stream<List<Startup>> watchByFounder(String founderId) {
     return _col.where('founderId', isEqualTo: founderId).snapshots().map(
