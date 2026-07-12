@@ -62,7 +62,7 @@ class _StartupFormScreenState extends ConsumerState<StartupFormScreen> {
     try {
       final startupId = _existing?.id ?? uid;
       final url = await ref.read(imageUploadServiceProvider).pickAndUpload(
-            storagePath: 'startups/$startupId/logo.jpg',
+            folder: 'startups/$startupId',
             maxDimension: 400,
           );
       if (url != null && mounted) setState(() => _logoUrl = url);

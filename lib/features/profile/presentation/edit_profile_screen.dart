@@ -54,7 +54,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     setState(() => _uploadingPhoto = true);
     try {
       final url = await ref.read(imageUploadServiceProvider).pickAndUpload(
-            storagePath: 'users/${user.uid}/photo.jpg',
+            folder: 'users/${user.uid}',
           );
       if (url != null && mounted) setState(() => _photoUrl = url);
     } catch (e) {
